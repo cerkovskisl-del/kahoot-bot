@@ -20,9 +20,12 @@ function randomName() {
 
 async function getKahootSession() {
   const res = await fetch("https://kahoot.it/rest/session", {
-    headers: { "User-Agent": "Mozilla/5.0" },
+    headers: { 
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+      "Referer": "https://kahoot.it/"
+    },
   });
-  if (!res.ok) throw new Error("Nevarēja iegūt Kahoot sesiju");
+  if (!res.ok) throw new Error(`Nevarēja iegūt Kahoot sesiju: ${res.status}`);
   
   const tokenHeader = res.headers.get("x-kahoot-session-token");
   const cookies = res.headers.get("set-cookie") || "";
@@ -44,7 +47,7 @@ function spawnBot(pin, nickname) {
       const ws = new WebSocket(wsUrl, {
         headers: {
           "Origin": "https://kahoot.it",
-          "User-Agent": "Mozilla/5.0",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
           "Cookie": session.cookies
         },
       });
@@ -79,31 +82,35 @@ function spawnBot(pin, nickname) {
         try { messages = JSON.parse(raw); } catch { return; }
 
         for (const msg of messages) {
-          if (msg.channel === "/meta/handshake" && msg.successful) {
-            ws.clientId = msg.clientId;
-            ws.send(JSON.stringify([{
-              id: nextId(),
-              channel: "/meta/connect",
-              clientId: ws.clientId,
-              connectionType: "websocket",
-              advice: { timeout: 0 }
-            }]));
+          if (msg.channel === "/meta/handshake") {
+            if (msg.successful) {
+              ws.clientId = msg.clientId;
+              ws.send(JSON.stringify([{
+                id: nextId(),
+                channel: "/meta/connect",
+                clientId: ws.clientId,
+                connectionType: "websocket",
+                advice: { timeout: 0 }
+              }]));
 
-            setTimeout(() => {
-              send("/service/controller", {
-                type: "login",
-                gameid: pin,
-                host: "kahoot.it",
-                name: nickname
-              });
-            }, 300);
+              setTimeout(() => {
+                send("/service/controller", {
+                  type: "login",
+                  gameid: pin,
+                  host: "kahoot.it",
+                  name: nickname
+                });
+              }, 300);
+            } else {
+              console.log("Handshake neizdevās:", msg);
+            }
           }
 
           if (msg.channel === "/service/player" || msg.channel === "/service/controller") {
             const content = typeof msg.data === "string" ? safeParse(msg.data) : msg.data;
             if (content) {
-              // Fiksējam, ka bots ir veiksmīgi iekšā
-              if (!ws.isJoined && (content.type === "loginResponse" || content.name === nickname || content.id > 0)) {
+              console.log("Saņemts no Kahoot:", content);
+              if (!ws.isJoined && (content.type === "loginResponse" || content.name === nickname || content.valid === true || content.id)) {
                 ws.isJoined = true;
                 gameState.joined++;
               }
@@ -127,9 +134,14 @@ function spawnBot(pin, nickname) {
         }
       });
 
-      ws.on("error", reject);
+      ws.on("error", (err) => {
+        console.error("WebSocket kļūda:", err.message);
+        reject(err);
+      });
+
       resolve(ws);
     } catch (e) {
+      console.error("Bota izveides kļūda:", e.message);
       reject(e);
     }
   });
@@ -153,7 +165,9 @@ app.post("/api/start", async (req, res) => {
     try {
       const ws = await spawnBot(pin, randomName());
       gameState.bots.push(ws);
-    } catch (e) {}
+    } catch (e) {
+      console.error("Neizdevās pievienot botu nr.", i);
+    }
     await new Promise((r) => setTimeout(r, 200));
   }
 });
