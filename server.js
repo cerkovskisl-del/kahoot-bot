@@ -102,7 +102,8 @@ function spawnBot(pin, nickname) {
           if (msg.channel === "/service/player" || msg.channel === "/service/controller") {
             const content = typeof msg.data === "string" ? safeParse(msg.data) : msg.data;
             if (content) {
-              if (!ws.isJoined && (content.type === "loginResponse" || content.name === nickname || content.valid === true)) {
+              // Fiksējam, ka bots ir veiksmīgi iekšā
+              if (!ws.isJoined && (content.type === "loginResponse" || content.name === nickname || content.id > 0)) {
                 ws.isJoined = true;
                 gameState.joined++;
               }
@@ -145,17 +146,24 @@ app.post("/api/start", async (req, res) => {
   const botCount = parseInt(count) || 25;
   gameState = { running: true, pin, botCount, joined: 0, bots: [] };
 
-  try {
-    for (let i = 0; i < botCount; i++) {
-      spawnBot(pin, randomName()).then(ws => {
-        gameState.bots.push(ws);
-      }).catch(() => {});
-      await new Promise((r) => setTimeout(r, 150));
-    }
-    res.json({ ok: true, joined: botCount });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
+  res.json({ ok: true });
+
+  for (let i = 0; i < botCount; i++) {
+    if (!gameState.running) break;
+    try {
+      const ws = await spawnBot(pin, randomName());
+      gameState.bots.push(ws);
+    } catch (e) {}
+    await new Promise((r) => setTimeout(r, 200));
   }
+});
+
+app.get("/api/status", (req, res) => {
+  res.json({
+    running: gameState.running,
+    joined: gameState.joined,
+    botCount: gameState.botCount
+  });
 });
 
 app.post("/api/stop", (req, res) => {
