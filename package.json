@@ -8,6 +8,6 @@
   },
   "dependencies": {
     "express": "^4.19.2",
-    "kahoot.js-updated": "latest"
+    "ws": "^8.16.0"
   }
 }
