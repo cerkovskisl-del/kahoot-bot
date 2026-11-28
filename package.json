@@ -1,0 +1,12 @@
+{
+  "name": "kahoot-bot",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^1^.19.2",
+    "ws": "^2^.18.0"
+  }
+}
