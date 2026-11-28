@@ -106,7 +106,6 @@ function spawnBot(pin, nickname) {
           if (msg.channel === "/service/player" || msg.channel === "/service/controller") {
             const content = typeof msg.data === "string" ? safeParse(msg.data) : msg.data;
             if (content) {
-              // Ja saņemam apstiprinājumu vai spēlētāju sarakstu, kurā parādās bota vārds
               if (!ws.isJoined && (content.type === "loginResponse" || content.name === nickname || content.valid === true)) {
                 ws.isJoined = true;
                 gameState.joined++;
@@ -144,4 +143,30 @@ function safeParse(s) {
   try { return JSON.parse(s); } catch { return null; }
 }
 
-app.post("/api/start", async (req, res) =>
+app.post("/api/start", async (req, res) => {
+  const { pin, count } = req.body;
+  if (!pin) return res.status(400).json({ error: "Vajag spēles PIN!" });
+
+  const botCount = parseInt(count) || 25;
+  gameState = { running: true, pin, botCount, joined: 0, bots: [] };
+
+  try {
+    for (let i = 0; i < botCount; i++) {
+      spawnBot(pin, randomName()).then(ws => {
+        gameState.bots.push(ws);
+      }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    res.json({ ok: true, joined: botCount });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post("/api/stop", (req, res) => {
+  gameState.bots.forEach((ws) => { try { ws.close(); } catch {} });
+  gameState = { running: false, pin: null, botCount: 0, joined: 0, bots: [] };
+  res.json({ ok: true });
+});
+
+app.listen(3000, () => console.log("Server running on port 3000"));
