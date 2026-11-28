@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="lv">
+<head>
+  <meta charset="UTF-8" />
+  <title>Kahoot boti</title>
+  <style>
+    body { font-family: sans-serif; max-width: 400px; margin: 40px auto; }
+    input, button { width: 100%; padding: 10px; margin: 6px 0; box-sizing: border-box; }
+    #status { margin-top: 12px; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h2>Kahoot boti</h2>
+  <input id="pin" placeholder="Spēles PIN" />
+  <input id="kahootId" placeholder="Kahoot ID (no publiskā linka)" />
+  <input id="count" type="number" value="25" />
+  <button onclick="start()">Palaist botus</button>
+  <button onclick="stop()">Apturēt</button>
+  <div id="status"></div>
+  <script>
+    async function start() {
+      const body = {
+        pin: pin.value,
+        kahootId: kahootId.value,
+        count: Number(count.value),
+      };
+      const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const d = await r.json();
+      document.getElementById("status").textContent = d.error || `Pievienojušies: ${d.joined}`;
+    }
+    async function stop() {
+      await fetch("/api/stop", { method: "POST" });
+      document.getElementById("status").textContent = "Apturēts";
+    }
+  </script>
+</body>
+</html>
