@@ -1,6 +1,5 @@
 import express from "express";
 import { WebSocket } from "ws";
-import { randomUUID } from "crypto";
 
 const app = express();
 app.use(express.json());
@@ -19,7 +18,6 @@ function randomName() {
   return a[Math.floor(Math.random() * a.length)] + Math.floor(Math.random() * 900 + 100);
 }
 
-// Iegūstam Kahoot sesijas tokenu un sīkfailus
 async function getKahootSession() {
   const res = await fetch("https://kahoot.it/rest/session", {
     headers: { "User-Agent": "Mozilla/5.0" },
@@ -91,7 +89,6 @@ function spawnBot(pin, nickname) {
               advice: { timeout: 0 }
             }]));
 
-            // Sūtam pieteikšanos ar PIN un vārdu
             setTimeout(() => {
               send("/service/controller", {
                 type: "login",
@@ -102,7 +99,6 @@ function spawnBot(pin, nickname) {
             }, 300);
           }
 
-          // Analizējam atbildes no Kahoot, lai redzētu, vai bots ir iekšā un kad sākas jautājums
           if (msg.channel === "/service/player" || msg.channel === "/service/controller") {
             const content = typeof msg.data === "string" ? safeParse(msg.data) : msg.data;
             if (content) {
@@ -111,7 +107,6 @@ function spawnBot(pin, nickname) {
                 gameState.joined++;
               }
 
-              // Jautājuma sākums -> nejauša atbilde
               if (content.type === "question_start") {
                 const idx = content.questionIndex ?? 0;
                 const randomChoice = Math.floor(Math.random() * 4);
