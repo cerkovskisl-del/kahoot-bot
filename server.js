@@ -91,6 +91,7 @@ function spawnBot(pin, nickname) {
               advice: { timeout: 0 }
             }]));
 
+            // Sūtam pieteikšanos ar PIN un vārdu
             setTimeout(() => {
               send("/service/controller", {
                 type: "login",
@@ -98,63 +99,49 @@ function spawnBot(pin, nickname) {
                 host: "kahoot.it",
                 name: nickname
               });
-            }, 400);
-
-            gameState.joined++;
-            resolve(ws);
+            }, 300);
           }
 
-          if (msg.channel === "/service/player") {
-            const content = typeof msg.data === "string" ? JSON.parse(msg.data) : msg.data;
-            if (content && content.type === "question_start") {
-              const idx = content.questionIndex ?? 0;
-              const randomChoice = Math.floor(Math.random() * 4);
-              const delay = 300 + Math.random() * 1000;
+          // Analizējam atbildes no Kahoot, lai redzētu, vai bots ir iekšā un kad sākas jautājums
+          if (msg.channel === "/service/player" || msg.channel === "/service/controller") {
+            const content = typeof msg.data === "string" ? safeParse(msg.data) : msg.data;
+            if (content) {
+              // Ja saņemam apstiprinājumu vai spēlētāju sarakstu, kurā parādās bota vārds
+              if (!ws.isJoined && (content.type === "loginResponse" || content.name === nickname || content.valid === true)) {
+                ws.isJoined = true;
+                gameState.joined++;
+              }
 
-              setTimeout(() => {
-                send("/service/controller", {
-                  type: "answer",
-                  gameid: pin,
-                  questionIndex: idx,
-                  choice: randomChoice
-                });
-              }, delay);
+              // Jautājuma sākums -> nejauša atbilde
+              if (content.type === "question_start") {
+                const idx = content.questionIndex ?? 0;
+                const randomChoice = Math.floor(Math.random() * 4);
+                const delay = 300 + Math.random() * 1000;
+
+                setTimeout(() => {
+                  send("/service/controller", {
+                    type: "answer",
+                    gameid: pin,
+                    questionIndex: idx,
+                    choice: randomChoice
+                  });
+                }, delay);
+              }
             }
           }
         }
       });
 
       ws.on("error", reject);
+      resolve(ws);
     } catch (e) {
       reject(e);
     }
   });
 }
 
-app.post("/api/start", async (req, res) => {
-  const { pin, count } = req.body;
-  if (!pin) return res.status(400).json({ error: "Vajag spēles PIN!" });
+function safeParse(s) {
+  try { return JSON.parse(s); } catch { return null; }
+}
 
-  const botCount = parseInt(count) || 25;
-  gameState = { running: true, pin, botCount, joined: 0, bots: [] };
-
-  try {
-    for (let i = 0; i < botCount; i++) {
-      spawnBot(pin, randomName()).then(ws => {
-        gameState.bots.push(ws);
-      }).catch(() => {});
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    res.json({ ok: true, joined: botCount });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post("/api/stop", (req, res) => {
-  gameState.bots.forEach((ws) => { try { ws.close(); } catch {} });
-  gameState = { running: false, pin: null, botCount: 0, joined: 0, bots: [] };
-  res.json({ ok: true });
-});
-
-app.listen(3000, () => console.log("Server running on port 3000"));
+app.post("/api/start", async (req, res) =>
