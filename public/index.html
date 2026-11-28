@@ -1,36 +1,48 @@
 <!DOCTYPE html>
 <html lang="lv">
 <head>
-  <meta charset="UTF-8" />
-  <title>Kahoot boti</title>
+  <meta charset="UTF-8">
+  <title>Kahoot Boti</title>
   <style>
-    body { font-family: sans-serif; max-width: 400px; margin: 40px auto; }
-    input, button { width: 100%; padding: 10px; margin: 6px 0; box-sizing: border-box; }
-    #status { margin-top: 12px; font-weight: bold; }
+    body { font-family: Arial, sans-serif; text-align: center; margin-top: 50px; background: #f4f4f9; }
+    .box { display: inline-block; padding: 20px; background: white; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+    input, button { display: block; margin: 10px auto; padding: 10px; width: 220px; font-size: 16px; }
+    button { cursor: pointer; background: #4CAF50; color: white; border: none; border-radius: 4px; }
+    button#stop { background: #f44336; }
   </style>
 </head>
 <body>
-  <h2>Kahoot boti</h2>
-  <input id="pin" placeholder="Spēles PIN" />
-  <input id="kahootId" placeholder="Kahoot ID (no publiskā linka)" />
-  <input id="count" type="number" value="25" />
-  <button onclick="start()">Palaist botus</button>
-  <button onclick="stop()">Apturēt</button>
-  <div id="status"></div>
+  <div class="box">
+    <h2>Kahoot Boti (Random)</h2>
+    <input type="text" id="pin" placeholder="Spēles PIN kods">
+    <input type="number" id="count" placeholder="Botu skaits (piem. 25)" value="25">
+    <button onclick="startBots()">Palaist botus</button>
+    <button id="stop" onclick="stopBots()">Apturēt</button>
+    <p id="status"></p>
+  </div>
+
   <script>
-    async function start() {
-      const body = {
-        pin: pin.value,
-        kahootId: kahootId.value,
-        count: Number(count.value),
-      };
-      const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const d = await r.json();
-      document.getElementById("status").textContent = d.error || `Pievienojušies: ${d.joined}`;
+    async function startBots() {
+      const pin = document.getElementById("pin").value;
+      const count = document.getElementById("count").value;
+      document.getElementById("status").innerText = "Pievieno botus...";
+
+      const res = await fetch("/api/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin, count: parseInt(count) })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        document.getElementById("status").innerText = `Veiksmīgi pievienoti ${data.joined} boti!`;
+      } else {
+        document.getElementById("status").innerText = "Kļūda: " + (data.error || "neizdevās");
+      }
     }
-    async function stop() {
+
+    async function stopBots() {
       await fetch("/api/stop", { method: "POST" });
-      document.getElementById("status").textContent = "Apturēts";
+      document.getElementById("status").innerText = "Boti apturēti.";
     }
   </script>
 </body>
