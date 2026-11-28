@@ -1,50 +1,150 @@
 import express from "express";
-import Kahoot from "kahoot.js-updated";
+import { WebSocket } from "ws";
+import { randomUUID } from "crypto";
 
 const app = express();
 app.use(express.json());
 app.use(express.static("public"));
 
-let activeBots = [];
+let gameState = {
+  running: false,
+  pin: null,
+  botCount: 0,
+  joined: 0,
+  bots: [],
+};
+
+function randomName() {
+  const a = ["Zebrs", "Kaķis", "Lapsa", "Vilks", "Pūce", "Bebrs", "Alnis", "Ežuks"];
+  return a[Math.floor(Math.random() * a.length)] + Math.floor(Math.random() * 900 + 100);
+}
+
+// Iegūstam Kahoot sesijas tokenu un sīkfailus
+async function getKahootSession() {
+  const res = await fetch("https://kahoot.it/rest/session", {
+    headers: { "User-Agent": "Mozilla/5.0" },
+  });
+  if (!res.ok) throw new Error("Nevarēja iegūt Kahoot sesiju");
+  
+  const tokenHeader = res.headers.get("x-kahoot-session-token");
+  const cookies = res.headers.get("set-cookie") || "";
+  
+  let decodedToken = tokenHeader;
+  try {
+    decodedToken = Buffer.from(tokenHeader, "base64").toString("utf8");
+  } catch {}
+  
+  return { cookies, token: decodedToken };
+}
+
+function spawnBot(pin, nickname) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const session = await getKahootSession();
+      const wsUrl = `wss://kahoot.it/cometd/${pin}/${session.token}`;
+      
+      const ws = new WebSocket(wsUrl, {
+        headers: {
+          "Origin": "https://kahoot.it",
+          "User-Agent": "Mozilla/5.0",
+          "Cookie": session.cookies
+        },
+      });
+
+      let msgId = 0;
+      const nextId = () => String(++msgId);
+      const send = (channel, data) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify([{
+            id: nextId(),
+            channel,
+            data,
+            clientId: ws.clientId,
+            advice: { timeout: 0 }
+          }]));
+        }
+      };
+
+      ws.on("open", () => {
+        ws.send(JSON.stringify([{
+          id: nextId(),
+          version: "1.0",
+          minimumVersion: "1.0",
+          channel: "/meta/handshake",
+          supportedConnectionTypes: ["websocket", "long-polling"],
+          advice: { timeout: 60000, interval: 0 }
+        }]));
+      });
+
+      ws.on("message", (raw) => {
+        let messages;
+        try { messages = JSON.parse(raw); } catch { return; }
+
+        for (const msg of messages) {
+          if (msg.channel === "/meta/handshake" && msg.successful) {
+            ws.clientId = msg.clientId;
+            ws.send(JSON.stringify([{
+              id: nextId(),
+              channel: "/meta/connect",
+              clientId: ws.clientId,
+              connectionType: "websocket",
+              advice: { timeout: 0 }
+            }]));
+
+            setTimeout(() => {
+              send("/service/controller", {
+                type: "login",
+                gameid: pin,
+                host: "kahoot.it",
+                name: nickname
+              });
+            }, 400);
+
+            gameState.joined++;
+            resolve(ws);
+          }
+
+          if (msg.channel === "/service/player") {
+            const content = typeof msg.data === "string" ? JSON.parse(msg.data) : msg.data;
+            if (content && content.type === "question_start") {
+              const idx = content.questionIndex ?? 0;
+              const randomChoice = Math.floor(Math.random() * 4);
+              const delay = 300 + Math.random() * 1000;
+
+              setTimeout(() => {
+                send("/service/controller", {
+                  type: "answer",
+                  gameid: pin,
+                  questionIndex: idx,
+                  choice: randomChoice
+                });
+              }, delay);
+            }
+          }
+        }
+      });
+
+      ws.on("error", reject);
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
 
 app.post("/api/start", async (req, res) => {
   const { pin, count } = req.body;
   if (!pin) return res.status(400).json({ error: "Vajag spēles PIN!" });
 
   const botCount = parseInt(count) || 25;
-  activeBots = [];
-  let joinedCount = 0;
+  gameState = { running: true, pin, botCount, joined: 0, bots: [] };
 
   try {
     for (let i = 0; i < botCount; i++) {
-      const client = new Kahoot();
-      const nickname = "Bot_" + Math.floor(Math.random() * 9000 + 1000);
-
-      // Pievienojamies spēlei
-      client.join(pin, nickname).catch((err) => {
-        console.log(`Bota kļūda: ${err.message}`);
-      });
-
-      client.on("Joined", () => {
-        joinedCount++;
-      });
-
-      // Kad sākas jautājums, izvēlamies nejaušu atbildi (0 līdz 3)
-      client.on("QuestionStart", (question) => {
-        const randomChoice = Math.floor(Math.random() * 4);
-        const delay = 300 + Math.random() * 1000;
-        
-        setTimeout(() => {
-          question.answer(randomChoice).catch(() => {});
-        }, delay);
-      });
-
-      activeBots.push(client);
-      
-      // Neliela pauze starp botu pievienošanu, lai nepārslogotu serveri
-      await new Promise((r) => setTimeout(r, 200));
+      spawnBot(pin, randomName()).then(ws => {
+        gameState.bots.push(ws);
+      }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 100));
     }
-
     res.json({ ok: true, joined: botCount });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -52,12 +152,8 @@ app.post("/api/start", async (req, res) => {
 });
 
 app.post("/api/stop", (req, res) => {
-  activeBots.forEach((client) => {
-    try {
-      client.leave();
-    } catch (e) {}
-  });
-  activeBots = [];
+  gameState.bots.forEach((ws) => { try { ws.close(); } catch {} });
+  gameState = { running: false, pin: null, botCount: 0, joined: 0, bots: [] };
   res.json({ ok: true });
 });
 
