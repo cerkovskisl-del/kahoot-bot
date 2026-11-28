@@ -9,6 +9,7 @@
     input, button { display: block; margin: 10px auto; padding: 10px; width: 220px; font-size: 16px; }
     button { cursor: pointer; background: #4CAF50; color: white; border: none; border-radius: 4px; }
     button#stop { background: #f44336; }
+    #status { font-weight: bold; margin-top: 15px; color: #333; }
   </style>
 </head>
 <body>
@@ -18,14 +19,16 @@
     <input type="number" id="count" placeholder="Botu skaits (piem. 25)" value="25">
     <button onclick="startBots()">Palaist botus</button>
     <button id="stop" onclick="stopBots()">Apturēt</button>
-    <p id="status"></p>
+    <p id="status">Gatavs</p>
   </div>
 
   <script>
+    let statusInterval = null;
+
     async function startBots() {
       const pin = document.getElementById("pin").value;
       const count = document.getElementById("count").value;
-      document.getElementById("status").innerText = "Pievieno botus...";
+      document.getElementById("status").innerText = "Uzsāk botu pievienošanu...";
 
       const res = await fetch("/api/start", {
         method: "POST",
@@ -33,14 +36,23 @@
         body: JSON.stringify({ pin, count: parseInt(count) })
       });
       const data = await res.json();
+      
       if (data.ok) {
-        document.getElementById("status").innerText = `Veiksmīgi pievienoti ${data.joined} boti!`;
+        if (statusInterval) clearInterval(statusInterval);
+        statusInterval = setInterval(checkStatus, 1000);
       } else {
         document.getElementById("status").innerText = "Kļūda: " + (data.error || "neizdevās");
       }
     }
 
+    async function checkStatus() {
+      const res = await fetch("/api/status");
+      const data = await res.json();
+      document.getElementById("status").innerText = `Pievienoti boti: ${data.joined} / ${data.botCount}`;
+    }
+
     async function stopBots() {
+      if (statusInterval) clearInterval(statusInterval);
       await fetch("/api/stop", { method: "POST" });
       document.getElementById("status").innerText = "Boti apturēti.";
     }
