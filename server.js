@@ -13,33 +13,18 @@ let gameState = {
   pin: null,
   botCount: 0,
   joined: 0,
-  answerKey: [], // [{ choices: [{answerId, correct}], time }]
   bots: [],
 };
-
-// --- Palīgfunkcijas ---
 
 function randomName() {
   const a = ["Zebrs","Kaķis","Lapsa","Vilks","Pūce","Bebrs","Alnis","Ežuks"];
   return a[Math.floor(Math.random() * a.length)] + Math.floor(Math.random() * 900 + 100);
 }
 
-// Kahoot cometd protokols: klienta ID + handshake
 function buildClientId() {
   return randomUUID().replace(/-/g, "").substring(0, 10);
 }
 
-async function fetchAnswerKey(kahootId) {
-  const res = await fetch(`https://create.kahoot.it/rest/kahoots/${kahootId}`);
-  if (!res.ok) throw new Error("Nevarēja ielādēt kahoot datus (vai nav publisks)");
-  const data = await res.json();
-  return data.questions.map((q) => ({
-    choices: (q.choices || []).map((c) => ({ answerId: c.answerId ?? c.id, correct: c.correct })),
-    time: q.time,
-  }));
-}
-
-// --- Viens bots ---
 function spawnBot(pin, nickname) {
   return new Promise((resolve, reject) => {
     const clientId = buildClientId();
@@ -53,14 +38,12 @@ function spawnBot(pin, nickname) {
       ws.send(JSON.stringify({ id: nextId(), channel, data: JSON.stringify(data), clientId }));
 
     ws.on("open", () => {
-      // cometd handshake
       ws.send(JSON.stringify({ id: nextId(), channel: "/meta/handshake", version: "1.0", supportedConnectionTypes: ["websocket"], clientId }));
     });
 
     ws.on("message", (raw) => {
       const msg = JSON.parse(raw);
 
-      // handshake atbilde -> pieslēgties kanālam + join
       if (msg.channel === "/meta/handshake" && msg.successful) {
         ws.send(JSON.stringify({ id: nextId(), channel: "/meta/connect", clientId, connectionType: "websocket" }));
         send("/service/player", { content: JSON.stringify({ gameid: pin, host: "kahoot.it", name: nickname, type: "login" }), id: 1 });
@@ -68,26 +51,21 @@ function spawnBot(pin, nickname) {
         resolve(ws);
       }
 
-      // spēles notikumi
       const content = msg.data ? safeParse(msg.data) : null;
       if (!content) return;
 
-      // jautājuma sākums -> atbildi
+      // Jautājuma sākums -> izvēlas nejaušu atbildi (0 līdz 3)
       if (content.type === "question_start") {
         const idx = content.content?.questionIndex ?? content.content?.questionNumber ?? 0;
-        const key = gameState.answerKey[idx];
-        if (key) {
-          const correct = key.choices.find((c) => c.correct);
-          if (correct) {
-            const delay = 300 + Math.random() * 1200;
-            setTimeout(() => {
-              send("/service/player", {
-                content: JSON.stringify({ type: "answer", gameid: pin, questionIndex: idx, choice: correct.answerId }),
-                id: idx + 10,
-              });
-            }, delay);
-          }
-        }
+        const randomChoice = Math.floor(Math.random() * 4); // Nejauša poga 0, 1, 2 vai 3
+        const delay = 300 + Math.random() * 1200;
+        
+        setTimeout(() => {
+          send("/service/player", {
+            content: JSON.stringify({ type: "answer", gameid: pin, questionIndex: idx, choice: randomChoice }),
+            id: idx + 10,
+          });
+        }, delay);
       }
     });
 
@@ -99,19 +77,17 @@ function safeParse(s) {
   try { return JSON.parse(s); } catch { return null; }
 }
 
-// --- API ---
-
 app.post("/api/start", async (req, res) => {
-  const { pin, kahootId, count } = req.body;
-  if (!pin || !kahootId) return res.status(400).json({ error: "Vajag PIN un kahoot ID" });
+  const { pin, count } = req.body;
+  if (!pin) return res.status(400).json({ error: "Vajag spēles PIN!" });
 
   try {
-    gameState = { running: true, pin, botCount: count || 25, joined: 0, answerKey: await fetchAnswerKey(kahootId), bots: [] };
+    gameState = { running: true, pin, botCount: count || 25, joined: 0, bots: [] };
 
     for (let i = 0; i < gameState.botCount; i++) {
       const ws = await spawnBot(pin, randomName());
       gameState.bots.push(ws);
-      await new Promise((r) => setTimeout(r, 150)); // neliela pauze starp join
+      await new Promise((r) => setTimeout(r, 150));
     }
     res.json({ ok: true, joined: gameState.joined });
   } catch (e) {
@@ -125,7 +101,7 @@ app.get("/api/status", (req, res) => {
 
 app.post("/api/stop", (req, res) => {
   gameState.bots.forEach((ws) => ws.close());
-  gameState = { running: false, pin: null, botCount: 0, joined: 0, answerKey: [], bots: [] };
+  gameState = { running: false, pin: null, botCount: 0, joined: 0, bots: [] };
   res.json({ ok: true });
 });
 
